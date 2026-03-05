@@ -12,6 +12,16 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
+## Model Setup
+
+The application requires a Vosk Russian model. Download and extract it to the `model/` directory:
+
+```bash
+wget https://alphacephei.com/vosk/models/vosk-model-ru-0.42.zip -O model.zip && unzip model.zip && rm model.zip
+```
+
+The model directory is already excluded from version control via `.gitignore`.
+
 ## Usage
 
 ### Command Line
