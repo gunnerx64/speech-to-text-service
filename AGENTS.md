@@ -51,11 +51,14 @@ python app.py
 # Cut audio from 0 to timestamp (HH:MM:SS)
 ./transcribe.py input.wav --cut 00:05:30
 
+# Cut audio between start and end timestamps (HH:MM:SS-HH:MM:SS)
+./transcribe.py input.wav --cut 00:02:30-00:10:00
+
 # Cut with amplification (boost speech frequencies)
 ./transcribe.py input.wav --cut 00:10:00 --amp 5
 
-# Full example: cut, amplify, save to custom output
-./transcribe.py input.wav output.txt --cut 00:15:00 --amp 8
+# Full example: cut range, amplify, save to custom output
+./transcribe.py input.wav output.txt --cut 00:15:00-00:30:00 --amp 8
 
 # Post-process transcription with LLM to restore punctuation
 ./transcribe.py input.wav --post-process
@@ -142,7 +145,9 @@ Simple web interface with two routes:
 
 Provides additional audio processing features:
 - `amplify_speech()` - Bandpass filter (80Hz to 8kHz) + amplification
-- `extract_audio_to_timestamp()` - Cut audio from 0 to HH:MM:SS
+- `extract_audio_to_timestamp()` - Cut audio. Supports two formats:
+  - `HH:MM:SS` - extract from 0 to timestamp
+  - `HH:MM:SS-HH:MM:SS` - extract between start and end timestamps
 - `extract_first_minutes()` - Extract first 2 minutes (demo mode)
 - `transcribe_audio()` - Orchestrate processing pipeline
 
@@ -252,9 +257,16 @@ for f in temp_files:
 
 11. **IEEE Float conversion**: WAV files with IEEE Float format are automatically converted to 16-bit PCM using scipy. The conversion is done in-place with temporary files that are cleaned up after processing. This applies to all audio processing functions (transcription, demo mode, cut mode, and amplification).
 
-12. **LLM timeout handling**: When post-processing fails due to timeout or API errors, the application now shows a warning and uses the raw transcription. The raw/partial text is always saved to `output.txt`. The post-processed version is only saved to `output_post.txt` when post-processing completes successfully. This ensures you always have usable output even if the LLM server is unavailable or slow.
+12. **Cut vs demo priority**: When both cut and demo parameters are provided (in web app or CLI), cut takes priority over demo. This means cut will be applied first, and demo will be ignored.
 
-13. **Post-processing return values**: The `post_process_text()` method returns a tuple `(processed_text, error)` where `error` is `None` on success or an error message string on failure. This allows the calling code to decide how to handle partial failures.
+13. **Cut timestamp formats**: The cut parameter supports two formats:
+    - `HH:MM:SS` - extracts from beginning (0) to the specified timestamp
+    - `HH:MM:SS-HH:MM:SS` - extracts between start and end timestamps
+    Start timestamp must be before end timestamp in range format.
+
+14. **Post-processing fallback**: When post-processing fails due to timeout or API errors, the application shows a warning and uses the raw transcription. The text (either processed or raw) is always saved to the specified output file (default: `output.txt`). No separate `_post.txt` file is created.
+
+15. **Post-processing return values**: The `post_process_text()` method returns a tuple `(processed_text, error)` where `error` is `None` on success or an error message string on failure. This allows the calling code to decide how to handle partial failures.
 
 ## Audio Processing Details
 
@@ -273,6 +285,51 @@ for i in range(samples_per_channel):
     
     avg_value = sum(channel_values) // nchannels
     mono_data.extend(struct.pack('<h', avg_value))
+```
+
+### Cut Timestamp Functionality
+
+The `extract_audio_to_timestamp()` function supports two timestamp formats:
+
+**Single timestamp (0 to end)**:
+```python
+# Extract from beginning to 00:05:30
+extract_audio_to_timestamp(input.wav, output.wav, "00:05:30")
+```
+
+**Range (start to end)**:
+```python
+# Extract from 00:02:30 to 00:10:00
+extract_audio_to_timestamp(input.wav, output.wav, "00:02:30-00:10:00")
+```
+
+**Parsing logic**:
+```python
+if '-' in timestamp_str:
+    # Range format: HH:MM:SS-HH:MM:SS
+    start_timestamp, end_timestamp = timestamp_str.split('-')
+    start_seconds = parse_timestamp(start_timestamp)
+    end_seconds = parse_timestamp(end_timestamp)
+    
+    # Validate
+    if start_seconds >= end_seconds:
+        raise ValueError("Start timestamp must be before end timestamp")
+else:
+    # Single timestamp: from 0 to HH:MM:SS
+    start_seconds = 0
+    end_seconds = parse_timestamp(timestamp_str)
+```
+
+**Frame extraction**:
+```python
+# Calculate frame positions
+start_frame = min(framerate * start_seconds, nframes)
+end_frame = min(framerate * end_seconds, nframes)
+frames_to_extract = max(0, end_frame - start_frame)
+
+# Skip to start position, then read frames
+wf_in.setpos(int(start_frame))
+data = wf_in.readframes(int(frames_to_extract))
 ```
 
 ### Speech Amplification

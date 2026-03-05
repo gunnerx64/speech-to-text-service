@@ -168,15 +168,44 @@ def amplify_speech(input_path, output_path, amp_db):
             raise
 
 def extract_audio_to_timestamp(input_path, output_path, timestamp_str):
-    """Extract audio from 0 to specified timestamp HH:MM:SS."""
-    try:
-        parts = timestamp_str.split(':')
-        if len(parts) != 3:
-            raise ValueError("Invalid timestamp format")
-        hours, minutes, seconds = map(int, parts)
-        total_seconds = hours * 3600 + minutes * 60 + seconds
-    except ValueError:
-        raise ValueError("Invalid timestamp format. Use HH:MM:SS")
+    """Extract audio based on timestamp.
+    
+    Supports two formats:
+    - HH:MM:SS - extract from 0 to timestamp
+    - HH:MM:SS-HH:MM:SS - extract between start and end timestamps
+    """
+    def parse_timestamp(ts):
+        try:
+            parts = ts.split(':')
+            if len(parts) != 3:
+                raise ValueError(f"Invalid timestamp format: {ts}")
+            hours, minutes, seconds = map(int, parts)
+            return hours * 3600 + minutes * 60 + seconds
+        except ValueError:
+            raise ValueError("Invalid timestamp format. Use HH:MM:SS or HH:MM:SS-HH:MM:SS")
+    
+    # Check if it's a range format
+    if '-' in timestamp_str:
+        parts = timestamp_str.split('-')
+        if len(parts) != 2:
+            raise ValueError("Invalid range format. Use HH:MM:SS-HH:MM:SS")
+        
+        start_timestamp, end_timestamp = parts
+        start_seconds = parse_timestamp(start_timestamp)
+        end_seconds = parse_timestamp(end_timestamp)
+        
+        if start_seconds >= end_seconds:
+            raise ValueError("Start timestamp must be before end timestamp")
+        
+        total_start_seconds = start_seconds
+        total_end_seconds = end_seconds
+        range_desc = f"from {start_timestamp} to {end_timestamp}"
+    else:
+        # Single timestamp mode: from 0 to timestamp
+        total_seconds = parse_timestamp(timestamp_str)
+        total_start_seconds = 0
+        total_end_seconds = total_seconds
+        range_desc = f"from 0 to {timestamp_str}"
 
     try:
         with wave.open(input_path, 'rb') as wf_in:
@@ -185,9 +214,14 @@ def extract_audio_to_timestamp(input_path, output_path, timestamp_str):
             framerate = wf_in.getframerate()
             nframes = wf_in.getnframes()
 
-            frames_to_extract = min(framerate * total_seconds, nframes)
+            start_frame = min(framerate * total_start_seconds, nframes)
+            end_frame = min(framerate * total_end_seconds, nframes)
+            frames_to_extract = max(0, end_frame - start_frame)
 
-            print(f"Extracting audio from 0 to {timestamp_str} ({frames_to_extract / framerate:.2f}s) from {nframes / framerate:.2f}s audio...")
+            if frames_to_extract == 0:
+                raise ValueError(f"No frames to extract in range {range_desc}")
+
+            print(f"Extracting audio {range_desc} ({frames_to_extract / framerate:.2f}s) from {nframes / framerate:.2f}s audio...")
 
             with wave.open(output_path, 'wb') as wf_out:
                 wf_out.setnchannels(nchannels)
@@ -195,6 +229,8 @@ def extract_audio_to_timestamp(input_path, output_path, timestamp_str):
                 wf_out.setframerate(framerate)
                 wf_out.setnframes(frames_to_extract)
 
+                # Skip to start frame
+                wf_in.setpos(int(start_frame))
                 data = wf_in.readframes(int(frames_to_extract))
                 wf_out.writeframes(data)
                 del data
@@ -209,8 +245,14 @@ def extract_audio_to_timestamp(input_path, output_path, timestamp_str):
             if len(data.shape) == 2:
                 data = np.mean(data, axis=1)
 
-            frames_to_extract = min(framerate * total_seconds, len(data))
-            data = data[:frames_to_extract]
+            start_frame = min(framerate * total_start_seconds, len(data))
+            end_frame = min(framerate * total_end_seconds, len(data))
+            frames_to_extract = max(0, end_frame - start_frame)
+
+            if frames_to_extract == 0:
+                raise ValueError(f"No frames to extract in range {range_desc}")
+
+            data = data[start_frame:end_frame]
 
             data_int16 = (data * 32767).astype(np.int16)
             wavfile.write(output_path, framerate, data_int16)
@@ -276,7 +318,20 @@ def transcribe_audio(audio_path, output_path='output.txt', demo=False, amp_db=No
     input_file = audio_path
     temp_files = []
 
-    if demo:
+    if cut_timestamp is not None:
+        with tempfile.NamedTemporaryFile(delete=False, suffix='.wav') as tmp:
+            cut_file = tmp.name
+            temp_files.append(cut_file)
+
+        try:
+            extract_audio_to_timestamp(audio_path, cut_file, cut_timestamp)
+            input_file = cut_file
+            print(f"Processing audio using cut parameter: {cut_timestamp}")
+        except Exception as e:
+            print(f"Error creating cut file: {e}")
+            os.unlink(cut_file)
+            sys.exit(1)
+    elif demo:
         with tempfile.NamedTemporaryFile(delete=False, suffix='.wav') as tmp:
             demo_file = tmp.name
             temp_files.append(demo_file)
@@ -288,19 +343,6 @@ def transcribe_audio(audio_path, output_path='output.txt', demo=False, amp_db=No
         except Exception as e:
             print(f"Error creating demo file: {e}")
             os.unlink(demo_file)
-            sys.exit(1)
-    elif cut_timestamp is not None:
-        with tempfile.NamedTemporaryFile(delete=False, suffix='.wav') as tmp:
-            cut_file = tmp.name
-            temp_files.append(cut_file)
-
-        try:
-            extract_audio_to_timestamp(audio_path, cut_file, cut_timestamp)
-            input_file = cut_file
-            print(f"Processing audio from 0 to {cut_timestamp}")
-        except Exception as e:
-            print(f"Error creating cut file: {e}")
-            os.unlink(cut_file)
             sys.exit(1)
 
     if amp_db is not None:
@@ -335,6 +377,8 @@ def transcribe_audio(audio_path, output_path='output.txt', demo=False, amp_db=No
 
     print(f"Text: {text[:100]}...")
 
+    text_to_save = text
+
     if post_process:
         print("\nStarting LLM post-processing...")
 
@@ -349,19 +393,14 @@ def transcribe_audio(audio_path, output_path='output.txt', demo=False, amp_db=No
         if error:
             print(f"WARNING: {error}")
             print("Using raw transcription for output.")
-            text_to_save = text
         else:
-            output_post_path = output_path.replace('.txt', '_post.txt') if output_path.endswith('.txt') else output_path + '_post.txt'
-            with open(output_post_path, 'w', encoding='utf-8') as f:
-                f.write(post_processed_text)
-            print(f"Post-processed text saved to {output_post_path}")
             print(f"Post-processed: {post_processed_text[:100]}...")
             text_to_save = post_processed_text
-        
-        # Always save to output.txt
-        with open(output_path, 'w', encoding='utf-8') as f:
-            f.write(text_to_save)
-        print(f"Text saved to {output_path}")
+
+    # Save to output file (post-processed or raw)
+    with open(output_path, 'w', encoding='utf-8') as f:
+        f.write(text_to_save)
+    print(f"Text saved to {output_path}")
 
     for f in temp_files:
         if os.path.exists(f):
@@ -374,7 +413,7 @@ if __name__ == '__main__':
     parser.add_argument('audio_file', help='Input WAV audio file')
     parser.add_argument('output_file', nargs='?', default='output.txt', help='Output text file (default: output.txt)')
     parser.add_argument('--demo', action='store_true', help='Process only first 2 minutes of audio for testing')
-    parser.add_argument('--cut', type=str, metavar='HH:MM:SS', help='Cut audio from 0 to specified timestamp (format: HH:MM:SS)')
+    parser.add_argument('--cut', type=str, metavar='TIMESTAMP', help='Cut audio. Format: HH:MM:SS (0 to timestamp) or HH:MM:SS-HH:MM:SS (range between timestamps)')
     parser.add_argument('--amp', type=float, metavar='DB', help='Amplify human speech frequencies by DB decibels (e.g., --amp 10 for +10dB)')
     parser.add_argument('--post-process', action='store_true', help='Post-process transcribed text with LLM to restore punctuation and capitalization')
 

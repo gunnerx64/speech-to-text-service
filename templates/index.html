@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Конвертер аудио в текст</title>
+    <title>Speech-to-Text Converter</title>
     <script src="{{ url_for('static', filename='js/socket.io.min.js') }}"></script>
     <style>
         body {
@@ -52,7 +52,7 @@
             font-weight: normal;
         }
         .checkbox-group input[type="text"] {
-            width: 120px;
+            flex: 1;
             margin-left: 10px;
         }
         .button-group {
@@ -196,40 +196,40 @@
 </head>
 <body>
     <div class="container">
-        <h1>Преобразование речи в текст</h1>
+        <h1>Speech-to-Text Converter</h1>
 
         <form id="transcribeForm">
             <div class="form-group">
-                <label for="audioFile">Выберите аудио файл (.wav):</label>
+                <label for="audioFile">Select audio file (.wav):</label>
                 <input type="file" id="audioFile" accept=".wav" required>
             </div>
 
             <div class="form-group">
                 <div class="checkbox-group">
                     <input type="checkbox" id="demoCheckbox">
-                    <label for="demoCheckbox">Демо режим (первые 2 минуты)</label>
+                    <label for="demoCheckbox">Demo mode (first 2 minutes)</label>
                 </div>
 
                 <div class="checkbox-group">
                     <input type="checkbox" id="cutEnabled">
-                    <label for="cutEnabled">Обрезать аудио до:</label>
-                    <input type="text" id="cutTimestamp" placeholder="HH:MM:SS" disabled>
+                    <label for="cutEnabled">Cut audio:</label>
+                    <input type="text" id="cutTimestamp" placeholder="HH:MM:SS or HH:MM:SS-HH:MM:SS" disabled>
                 </div>
 
                 <div class="checkbox-group">
-                    <label for="ampField">Усиление звука (dB):</label>
-                    <input type="number" id="ampField" step="0.1" placeholder="напр. 10">
+                    <label for="ampField">Amplify sound (dB):</label>
+                    <input type="number" id="ampField" step="0.1" placeholder="e.g. 10">
                 </div>
 
                 <div class="checkbox-group">
                     <input type="checkbox" id="postProcessCheckbox">
-                    <label for="postProcessCheckbox">Пост-обработка LLM</label>
+                    <label for="postProcessCheckbox">LLM Post-processing</label>
                 </div>
             </div>
 
             <div class="button-group">
-                <button type="submit" class="start-btn" id="startBtn">Преобразовать</button>
-                <button type="button" class="stop-btn" id="stopBtn">Прервать</button>
+                <button type="submit" class="start-btn" id="startBtn">Convert</button>
+                <button type="button" class="stop-btn" id="stopBtn">Cancel</button>
             </div>
         </form>
 
@@ -241,11 +241,11 @@
                 <div class="progress-bar-fill" id="progressBarFill" style="width: 0%"></div>
             </div>
             <div class="progress-item">
-                <span class="progress-label">Прогресс:</span>
+                <span class="progress-label">Progress:</span>
                 <span class="progress-value" id="progressValue">0%</span>
             </div>
             <div class="progress-item">
-                <span class="progress-label">Скорость:</span>
+                <span class="progress-label">Speed:</span>
                 <span class="progress-value" id="speedValue">0x</span>
             </div>
             <div class="progress-item">
@@ -260,14 +260,14 @@
 
         <div class="result-section" id="resultSection">
             <div class="form-group">
-                <label>Результат:</label>
+                <label>Result:</label>
                 <div class="textarea-container">
                     <textarea id="resultText" readonly></textarea>
                     <button type="button" class="copy-btn" onclick="copyText()">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
                             <path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/>
                         </svg>
-                        Копировать
+                        Copy
                     </button>
                 </div>
             </div>
@@ -304,10 +304,10 @@
         function copyText() {
             resultText.select();
             navigator.clipboard.writeText(resultText.value).then(() => {
-                alert('Текст скопирован!');
+                alert('Text copied!');
             }).catch(() => {
                 document.execCommand('copy');
-                alert('Текст скопирован!');
+                alert('Text copied!');
             });
         }
 
@@ -360,7 +360,7 @@
             }
 
             if (data.cancelled) {
-                showStatus('Преобразование прервано');
+                showStatus('Conversion cancelled');
             }
         });
 
@@ -397,7 +397,7 @@
             const file = audioFile.files[0];
 
             if (!file) {
-                showError('Пожалуйста, выберите файл');
+                showError('Please select a file');
                 return;
             }
 
@@ -421,7 +421,7 @@
                 const data = await response.json();
 
                 if (!data.success) {
-                    showError(data.error || 'Ошибка при запуске');
+                    showError(data.error || 'Error starting conversion');
                 } else {
                     setInputsDisabled(true);
                     startBtn.style.display = 'none';
@@ -429,7 +429,7 @@
                     progressSection.classList.add('visible');
                 }
             } catch (err) {
-                showError('Ошибка соединения с сервером');
+                showError('Server connection error');
             }
         });
     </script>

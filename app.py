@@ -89,18 +89,18 @@ def transcribe():
             temp_files = [tmp_path]
 
             try:
-                if demo:
-                    with tempfile.NamedTemporaryFile(delete=False, suffix='.wav') as tmp:
-                        demo_file = tmp.name
-                        temp_files.append(demo_file)
-                    extract_first_minutes(tmp_path, demo_file)
-                    input_file = demo_file
-                elif cut_timestamp:
+                if cut_timestamp:
                     with tempfile.NamedTemporaryFile(delete=False, suffix='.wav') as tmp:
                         cut_file = tmp.name
                         temp_files.append(cut_file)
                     extract_audio_to_timestamp(tmp_path, cut_file, cut_timestamp)
                     input_file = cut_file
+                elif demo:
+                    with tempfile.NamedTemporaryFile(delete=False, suffix='.wav') as tmp:
+                        demo_file = tmp.name
+                        temp_files.append(demo_file)
+                    extract_first_minutes(tmp_path, demo_file)
+                    input_file = demo_file
                 else:
                     input_file = tmp_path
 
