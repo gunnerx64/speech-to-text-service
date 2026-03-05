@@ -51,18 +51,20 @@ def transcribe():
     cut_timestamp = request.form.get('cut_timestamp', '') if cut_enabled else None
     amp_str = request.form.get('amp', '')
     amp_db = float(amp_str) if amp_str else None
+    post_process = request.form.get('post_process', 'false').lower() == 'true'
 
     cancel_requested = False
     transcription_active = True
 
-    def progress_callback(progress, speed, ram, swap):
+    def progress_callback(progress, speed, ram, swap, stage='transcribe'):
         if cancel_requested:
             return False
         socketio.emit('progress', {
             'progress': progress,
             'speed': speed,
             'ram': ram,
-            'swap': swap
+            'swap': swap,
+            'stage': stage
         })
         return True
 
@@ -70,6 +72,17 @@ def transcribe():
         global transcription_active, cancel_requested
         text = None
         error = None
+
+        should_post_process = post_process
+        if should_post_process:
+            socketio.emit('log', {'message': 'LLM: Checking availability...'})
+            from llm_postprocessor import LLMPostProcessor
+            processor = LLMPostProcessor()
+            if not processor.is_available():
+                socketio.emit('log', {'message': 'LLM: Post-processing unavailable, will return raw text'})
+                should_post_process = False
+            else:
+                socketio.emit('log', {'message': 'LLM: Post-processing enabled'})
 
         try:
             input_file = None
@@ -104,6 +117,37 @@ def transcribe():
                 if cancel_requested:
                     socketio.emit('status', {'active': False, 'cancelled': True})
                     return
+
+                if should_post_process:
+                    socketio.emit('log', {'message': 'LLM: Starting post-processing...'})
+                    def post_progress_callback(progress):
+                        if cancel_requested:
+                            return False
+                        socketio.emit('progress', {
+                            'progress': progress,
+                            'speed': 0,
+                            'ram': 0,
+                            'swap': 0,
+                            'stage': 'post-process'
+                        })
+                        return True
+
+                    try:
+                        text, post_error = transcriber.post_process_text(text, post_progress_callback)
+                        socketio.emit('log', {'message': 'LLM: Post-processing completed'})
+                    except Exception as e:
+                        socketio.emit('log', {'message': f'LLM ERROR: {str(e)}'})
+                        import traceback
+                        socketio.emit('log', {'message': f'LLM Traceback: {traceback.format_exc()}'})
+                        post_error = str(e)
+
+                    if post_error:
+                        socketio.emit('log', {'message': f'WARNING: {post_error}'})
+                        socketio.emit('log', {'message': 'Using raw transcription for output.'})
+
+                    if cancel_requested:
+                        socketio.emit('status', {'active': False, 'cancelled': True})
+                        return
 
                 socketio.emit('result', {'success': True, 'text': text})
                 socketio.emit('status', {'active': False})

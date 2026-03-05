@@ -10,6 +10,7 @@ import tempfile
 import numpy as np
 from scipy.io import wavfile
 from vosk import Model, KaldiRecognizer
+from llm_postprocessor import LLMPostProcessor
 
 class Transcriber:
     def __init__(self, model_path='model'):
@@ -18,9 +19,9 @@ class Transcriber:
 
     def transcribe(self, audio_path):
         """Transcribe audio file and return text."""
-        return self.transcribe_with_progress(audio_path, None)
+        return self.transcribe_with_progress(audio_path, None, 'transcribe')
 
-    def transcribe_with_progress(self, audio_path, progress_callback=None):
+    def transcribe_with_progress(self, audio_path, progress_callback=None, stage='transcribe'):
         """Transcribe audio file and return text with progress updates."""
         actual_audio_path = audio_path
         temp_file = None
@@ -92,7 +93,7 @@ class Transcriber:
                     sys.stdout.flush()
 
                     if progress_callback:
-                        should_continue = progress_callback(progress, speed, ram_percent, swap_percent)
+                        should_continue = progress_callback(progress, speed, ram_percent, swap_percent, stage)
                         if not should_continue:
                             raise Exception("Transcription cancelled")
 
@@ -149,3 +150,12 @@ class Transcriber:
         with open(output_path, 'w', encoding='utf-8') as f:
             f.write(text)
         return text
+
+    def post_process_text(self, text, progress_callback=None):
+        """Post-process transcription text using LLM.
+        
+        Returns:
+            tuple: (processed_text, error) where error is None on success
+        """
+        processor = LLMPostProcessor()
+        return processor.post_process(text, progress_callback)

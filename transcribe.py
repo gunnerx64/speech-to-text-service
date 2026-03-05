@@ -264,7 +264,7 @@ def extract_first_minutes(input_path, output_path):
         else:
             raise
 
-def transcribe_audio(audio_path, output_path='output.txt', demo=False, amp_db=None, cut_timestamp=None):
+def transcribe_audio(audio_path, output_path='output.txt', demo=False, amp_db=None, cut_timestamp=None, post_process=False):
     if not os.path.exists('model'):
         print("Error: Model directory 'model/' not found")
         sys.exit(1)
@@ -318,14 +318,50 @@ def transcribe_audio(audio_path, output_path='output.txt', demo=False, amp_db=No
                     os.unlink(f)
             sys.exit(1)
 
+    if post_process:
+        from llm_postprocessor import LLMPostProcessor
+        processor = LLMPostProcessor()
+        if not processor.is_available():
+            print("LLM: Post-processing unavailable, will return raw text")
+            post_process = False
+        else:
+            print("LLM: Post-processing enabled")
+
     print("Loading model...")
     transcriber = Transcriber()
 
     print(f"Transcribing {input_file}...")
-    text = transcriber.transcribe_to_file(input_file, output_path)
+    text = transcriber.transcribe(input_file)
 
-    print(f"Transcription saved to {output_path}")
     print(f"Text: {text[:100]}...")
+
+    if post_process:
+        print("\nStarting LLM post-processing...")
+
+        def post_progress_callback(progress, stage):
+            sys.stdout.write(f"\rLLM Post-processing... {progress}%")
+            sys.stdout.flush()
+
+        post_processed_text, error = transcriber.post_process_text(text, post_progress_callback)
+        sys.stdout.write("\rLLM Post-processing... 100%\n")
+        sys.stdout.flush()
+
+        if error:
+            print(f"WARNING: {error}")
+            print("Using raw transcription for output.")
+            text_to_save = text
+        else:
+            output_post_path = output_path.replace('.txt', '_post.txt') if output_path.endswith('.txt') else output_path + '_post.txt'
+            with open(output_post_path, 'w', encoding='utf-8') as f:
+                f.write(post_processed_text)
+            print(f"Post-processed text saved to {output_post_path}")
+            print(f"Post-processed: {post_processed_text[:100]}...")
+            text_to_save = post_processed_text
+        
+        # Always save to output.txt
+        with open(output_path, 'w', encoding='utf-8') as f:
+            f.write(text_to_save)
+        print(f"Text saved to {output_path}")
 
     for f in temp_files:
         if os.path.exists(f):
@@ -340,7 +376,8 @@ if __name__ == '__main__':
     parser.add_argument('--demo', action='store_true', help='Process only first 2 minutes of audio for testing')
     parser.add_argument('--cut', type=str, metavar='HH:MM:SS', help='Cut audio from 0 to specified timestamp (format: HH:MM:SS)')
     parser.add_argument('--amp', type=float, metavar='DB', help='Amplify human speech frequencies by DB decibels (e.g., --amp 10 for +10dB)')
+    parser.add_argument('--post-process', action='store_true', help='Post-process transcribed text with LLM to restore punctuation and capitalization')
 
     args = parser.parse_args()
 
-    transcribe_audio(args.audio_file, args.output_file, args.demo, args.amp, args.cut)
+    transcribe_audio(args.audio_file, args.output_file, args.demo, args.amp, args.cut, args.post_process)

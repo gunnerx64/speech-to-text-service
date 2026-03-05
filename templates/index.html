@@ -220,6 +220,11 @@
                     <label for="ampField">Усиление звука (dB):</label>
                     <input type="number" id="ampField" step="0.1" placeholder="напр. 10">
                 </div>
+
+                <div class="checkbox-group">
+                    <input type="checkbox" id="postProcessCheckbox">
+                    <label for="postProcessCheckbox">Пост-обработка LLM</label>
+                </div>
             </div>
 
             <div class="button-group">
@@ -278,6 +283,7 @@
         const cutEnabled = document.getElementById('cutEnabled');
         const cutTimestamp = document.getElementById('cutTimestamp');
         const ampField = document.getElementById('ampField');
+        const postProcessCheckbox = document.getElementById('postProcessCheckbox');
         const startBtn = document.getElementById('startBtn');
         const stopBtn = document.getElementById('stopBtn');
         const errorDiv = document.getElementById('error');
@@ -292,6 +298,7 @@
             cutEnabled.disabled = disabled;
             cutTimestamp.disabled = disabled || !cutEnabled.checked;
             ampField.disabled = disabled;
+            postProcessCheckbox.disabled = disabled;
         }
 
         function copyText() {
@@ -376,6 +383,10 @@
             }
         });
 
+        socket.on('log', (data) => {
+            showStatus(data.message);
+        });
+
         stopBtn.addEventListener('click', () => {
             socket.emit('cancel');
         });
@@ -396,6 +407,7 @@
             formData.append('cut_enabled', cutEnabled.checked);
             formData.append('cut_timestamp', cutTimestamp.value);
             formData.append('amp', ampField.value);
+            formData.append('post_process', postProcessCheckbox.checked);
 
             hideMessages();
             resultSection.classList.remove('visible');
@@ -410,6 +422,11 @@
 
                 if (!data.success) {
                     showError(data.error || 'Ошибка при запуске');
+                } else {
+                    setInputsDisabled(true);
+                    startBtn.style.display = 'none';
+                    stopBtn.style.display = 'inline-block';
+                    progressSection.classList.add('visible');
                 }
             } catch (err) {
                 showError('Ошибка соединения с сервером');

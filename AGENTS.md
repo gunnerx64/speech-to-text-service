@@ -8,13 +8,14 @@ Flask-based speech-to-text application that uses Vosk Russian model to transcrib
 
 ```
 .
-├── app.py              # Flask web server (port 8001)
-├── transcriber.py      # Core business logic - Transcriber class
-├── transcribe.py       # CLI transcription script
+├── app.py                   # Flask web server (port 8001)
+├── transcriber.py           # Core business logic - Transcriber class
+├── transcribe.py            # CLI transcription script
+├── llm_postprocessor.py     # LLM-based text post-processor
 ├── templates/
-│   └── index.html     # Web UI (Russian language)
-├── model/             # Vosk Russian model directory (required)
-└── requirements.txt   # Python dependencies
+│   └── index.html          # Web UI (Russian language)
+├── model/                  # Vosk Russian model directory (required)
+└── requirements.txt        # Python dependencies
 ```
 
 ## Essential Commands
@@ -55,6 +56,12 @@ python app.py
 
 # Full example: cut, amplify, save to custom output
 ./transcribe.py input.wav output.txt --cut 00:15:00 --amp 8
+
+# Post-process transcription with LLM to restore punctuation
+./transcribe.py input.wav --post-process
+
+# Post-process with custom output
+./transcribe.py input.wav output.txt --post-process
 ```
 
 ## Audio Requirements
@@ -74,6 +81,34 @@ IEEE Float WAV files are automatically converted to 16-bit PCM format before tra
 - `psutil` - System monitoring (RAM/swap usage)
 - `scipy` - Audio processing (filtering, amplification) and reading IEEE Float WAV files
 - `numpy` - Numerical computing for audio data
+- `requests` - HTTP client for LLM post-processing API calls
+- `python-dotenv` - Load environment variables from .env file
+
+## LLM Post-Processing
+
+The application supports LLM-based post-processing to restore punctuation and capitalization to transcribed Russian text.
+
+**Environment Variables** (configure in `.env` file):
+- `LLM_API_URL` - OpenAI-compatible API endpoint URL (e.g., `http://localhost:11434`, `http://gpt.nicoit.ru`)
+- `LLM_MODEL_NAME` - Model name to use (e.g., `llama3.2`, `mistral`, `qwen`)
+- `LLM_CONTEXT_LENGTH` - Model's context length in tokens (default: 4096)
+- `LLM_TIMEOUT` - API request timeout in seconds (default: 120, increased from 60 to prevent timeouts)
+
+**Behavior**:
+- If LLM is unavailable, the application uses raw transcription and displays a warning
+- If post-processing fails partially, raw text is used for failed chunks and a warning is displayed
+- Raw or best-available text is always saved to `output.txt`
+- Post-processed text is saved to `output_post.txt` only when post-processing succeeds
+- Errors are displayed in console and sent via WebSocket (web interface)
+
+**CLI usage**:
+```bash
+./transcribe.py input.wav --post-process
+```
+
+**Web interface**: Enable "LLM Post-Processing" checkbox before uploading
+
+**Important**: The default 120-second timeout should work for most cases. If you still experience timeout errors with long audio files or slow LLM servers, increase `LLM_TIMEOUT` in your `.env` file.
 
 ## Code Architecture
 
@@ -84,6 +119,8 @@ Core class that handles speech recognition:
 - `__init__(model_path='model')` - Initialize with Vosk model path
 - `transcribe(audio_path)` - Transcribe audio file, return text as string
 - `transcribe_to_file(audio_path, output_path)` - Transcribe and save to file
+- `transcribe_with_progress(audio_path, progress_callback, stage)` - Transcribe with progress updates
+- `post_process_text(text, progress_callback)` - Post-process text using LLM, returns tuple (processed_text, error)
 - `_convert_to_mono(data, nchannels, sampwidth)` - Private method for stereo-to-mono conversion
 
 **Key patterns**:
@@ -113,7 +150,25 @@ Provides additional audio processing features:
 1. Optionally extract portion of audio (demo or cut)
 2. Optionally amplify speech frequencies
 3. Transcribe using Transcriber class
-4. Save output to file
+4. Optionally post-process text with LLM
+5. Save output to file
+
+### LLM Post-Processor (`llm_postprocessor.py`)
+
+Handles LLM-based text post-processing:
+- `__init__()` - Initialize with API URL, model name, context length, and timeout from environment
+- `is_available()` - Check if LLM API is accessible and model exists
+- `get_context_length()` - Retrieve model context length from API or use default
+- `chunk_text()` - Split text into chunks based on token limit
+- `extract_result_text()` - Clean up LLM response (remove special tokens, markdown blocks)
+- `post_process(text, progress_callback)` - Post-process text, returns tuple (processed_text, error)
+
+**Key patterns**:
+- Uses OpenAI-compatible API format (`/v1/chat/completions` endpoint)
+- Splits text into chunks based on context length / 2 to stay within limits
+- Returns error message on partial failures while still providing best available text
+- Uses 1.3 average tokens per word for chunking
+- Configurable timeout (default 120s) to prevent connection timeout errors
 
 ## Naming Conventions
 
@@ -153,6 +208,8 @@ sys.stdout.flush()
 - JSON response format for web API: `{'success': True/False, 'text': ...}` or `{'success': False, 'error': ...}`
 - File existence checks before processing
 - Temporary files cleaned up in `finally` blocks
+- LLM post-processing errors return warnings and fall back to raw text, but don't fail the entire transcription
+- All post-processing errors are logged to console and sent via WebSocket (web interface)
 
 ### Temporary File Handling
 
@@ -194,6 +251,10 @@ for f in temp_files:
 10. **Amplification safety**: Audio amplification includes clipping prevention - if amplified values exceed 32767, they are scaled back to prevent distortion.
 
 11. **IEEE Float conversion**: WAV files with IEEE Float format are automatically converted to 16-bit PCM using scipy. The conversion is done in-place with temporary files that are cleaned up after processing. This applies to all audio processing functions (transcription, demo mode, cut mode, and amplification).
+
+12. **LLM timeout handling**: When post-processing fails due to timeout or API errors, the application now shows a warning and uses the raw transcription. The raw/partial text is always saved to `output.txt`. The post-processed version is only saved to `output_post.txt` when post-processing completes successfully. This ensures you always have usable output even if the LLM server is unavailable or slow.
+
+13. **Post-processing return values**: The `post_process_text()` method returns a tuple `(processed_text, error)` where `error` is `None` on success or an error message string on failure. This allows the calling code to decide how to handle partial failures.
 
 ## Audio Processing Details
 
@@ -301,6 +362,9 @@ Since there are no automated tests:
 5. Test timestamp cutting functionality
 6. Test web interface by uploading WAV through browser
 7. Verify temporary files are cleaned up after processing
+8. Test LLM post-processing with and without the `--post-process` flag
+9. Test post-processing with timeout errors (simulate by using a slow LLM server)
+10. Verify that when post-processing fails, raw text is saved to `output.txt` and warnings are displayed
 
 ## Common Issues
 
@@ -308,3 +372,5 @@ Since there are no automated tests:
 2. **"Audio must be WAV format PCM, 16-bit..."**: Check audio file format with `file` command or audio editor
 3. **High memory usage**: Expected with long audio files; code includes garbage collection
 4. **Slow transcription**: Normal; Vosk is CPU-intensive. Monitor progress via stdout (CLI) or browser loading state (web)
+5. **"LLM: Request failed for chunk X: HTTPSConnectionPool(host='xxx', port=443): Read timed out"**: The LLM API request timed out. Increase `LLM_TIMEOUT` in your `.env` file (default is 120 seconds). For long audio or slow LLM servers, try 180-300 seconds. Note: Ping working doesn't guarantee the API endpoint responds quickly.
+6. **LLM post-processing errors**: Errors during post-processing now show warnings but don't fail the entire process. Raw or partial results are saved to `output.txt`. Post-processed output only goes to `output_post.txt` if all chunks succeed.
