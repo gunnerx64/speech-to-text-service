@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Конвертер аудио в текст</title>
+    <script src="{{ url_for('static', filename='js/socket.io.min.js') }}"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 8px;
+            color: #555;
+            font-weight: 500;
+        }
+        input[type="file"], input[type="text"], input[type="number"] {
+            width: 100%;
+            padding: 10px;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            box-sizing: border-box;
+        }
+        input[type="checkbox"] {
+            margin-right: 8px;
+        }
+        .checkbox-group {
+            display: flex;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        .checkbox-group label {
+            margin-bottom: 0;
+            font-weight: normal;
+        }
+        .checkbox-group input[type="text"] {
+            width: 120px;
+            margin-left: 10px;
+        }
+        .button-group {
+            display: flex;
+            gap: 10px;
+            margin-top: 20px;
+        }
+        button {
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 16px;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background 0.3s;
+            flex: 1;
+        }
+        .start-btn {
+            background: #4CAF50;
+        }
+        .start-btn:hover:not(:disabled) {
+            background: #45a049;
+        }
+        .stop-btn {
+            background: #f44336;
+            display: none;
+        }
+        .stop-btn:hover:not(:disabled) {
+            background: #d32f2f;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        input:disabled, button:disabled {
+            opacity: 0.6;
+        }
+        .progress-section {
+            margin-top: 30px;
+            display: none;
+        }
+        .progress-section.visible {
+            display: block;
+        }
+        .progress-item {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            padding: 10px;
+            background: #f9f9f9;
+            border-radius: 5px;
+        }
+        .progress-label {
+            font-weight: 500;
+            color: #555;
+        }
+        .progress-value {
+            font-weight: bold;
+            color: #333;
+        }
+        .progress-bar {
+            height: 20px;
+            background: #e0e0e0;
+            border-radius: 10px;
+            overflow: hidden;
+            margin-bottom: 10px;
+        }
+        .progress-bar-fill {
+            height: 100%;
+            background: #4CAF50;
+            transition: width 0.3s;
+        }
+        .result-section {
+            margin-top: 30px;
+            display: none;
+        }
+        .result-section.visible {
+            display: block;
+        }
+        .textarea-container {
+            position: relative;
+        }
+        textarea {
+            width: 100%;
+            min-height: 200px;
+            padding: 15px;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            font-family: inherit;
+            font-size: 14px;
+            line-height: 1.6;
+            resize: vertical;
+            box-sizing: border-box;
+        }
+        textarea:focus {
+            outline: none;
+            border-color: #4CAF50;
+        }
+        .copy-btn {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: #666;
+            padding: 8px 12px;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .copy-btn:hover {
+            background: #555;
+        }
+        .copy-btn svg {
+            width: 16px;
+            height: 16px;
+            fill: white;
+        }
+        .error {
+            color: #d32f2f;
+            padding: 10px;
+            background: #ffebee;
+            border-radius: 5px;
+            margin-top: 10px;
+            display: none;
+        }
+        .error.visible {
+            display: block;
+        }
+        .status {
+            color: #1976d2;
+            padding: 10px;
+            background: #e3f2fd;
+            border-radius: 5px;
+            margin-top: 10px;
+            display: none;
+        }
+        .status.visible {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Преобразование речи в текст</h1>
+
+        <form id="transcribeForm">
+            <div class="form-group">
+                <label for="audioFile">Выберите аудио файл (.wav):</label>
+                <input type="file" id="audioFile" accept=".wav" required>
+            </div>
+
+            <div class="form-group">
+                <div class="checkbox-group">
+                    <input type="checkbox" id="demoCheckbox">
+                    <label for="demoCheckbox">Демо режим (первые 2 минуты)</label>
+                </div>
+
+                <div class="checkbox-group">
+                    <input type="checkbox" id="cutEnabled">
+                    <label for="cutEnabled">Обрезать аудио до:</label>
+                    <input type="text" id="cutTimestamp" placeholder="HH:MM:SS" disabled>
+                </div>
+
+                <div class="checkbox-group">
+                    <label for="ampField">Усиление звука (dB):</label>
+                    <input type="number" id="ampField" step="0.1" placeholder="напр. 10">
+                </div>
+            </div>
+
+            <div class="button-group">
+                <button type="submit" class="start-btn" id="startBtn">Преобразовать</button>
+                <button type="button" class="stop-btn" id="stopBtn">Прервать</button>
+            </div>
+        </form>
+
+        <div class="error" id="error"></div>
+        <div class="status" id="status"></div>
+
+        <div class="progress-section" id="progressSection">
+            <div class="progress-bar">
+                <div class="progress-bar-fill" id="progressBarFill" style="width: 0%"></div>
+            </div>
+            <div class="progress-item">
+                <span class="progress-label">Прогресс:</span>
+                <span class="progress-value" id="progressValue">0%</span>
+            </div>
+            <div class="progress-item">
+                <span class="progress-label">Скорость:</span>
+                <span class="progress-value" id="speedValue">0x</span>
+            </div>
+            <div class="progress-item">
+                <span class="progress-label">RAM:</span>
+                <span class="progress-value" id="ramValue">0%</span>
+            </div>
+            <div class="progress-item">
+                <span class="progress-label">SWAP:</span>
+                <span class="progress-value" id="swapValue">0%</span>
+            </div>
+        </div>
+
+        <div class="result-section" id="resultSection">
+            <div class="form-group">
+                <label>Результат:</label>
+                <div class="textarea-container">
+                    <textarea id="resultText" readonly></textarea>
+                    <button type="button" class="copy-btn" onclick="copyText()">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+                            <path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/>
+                        </svg>
+                        Копировать
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        let isTranscribing = false;
+
+        const audioFile = document.getElementById('audioFile');
+        const demoCheckbox = document.getElementById('demoCheckbox');
+        const cutEnabled = document.getElementById('cutEnabled');
+        const cutTimestamp = document.getElementById('cutTimestamp');
+        const ampField = document.getElementById('ampField');
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const errorDiv = document.getElementById('error');
+        const statusDiv = document.getElementById('status');
+        const progressSection = document.getElementById('progressSection');
+        const resultSection = document.getElementById('resultSection');
+        const resultText = document.getElementById('resultText');
+
+        function setInputsDisabled(disabled) {
+            audioFile.disabled = disabled;
+            demoCheckbox.disabled = disabled;
+            cutEnabled.disabled = disabled;
+            cutTimestamp.disabled = disabled || !cutEnabled.checked;
+            ampField.disabled = disabled;
+        }
+
+        function copyText() {
+            resultText.select();
+            navigator.clipboard.writeText(resultText.value).then(() => {
+                alert('Текст скопирован!');
+            }).catch(() => {
+                document.execCommand('copy');
+                alert('Текст скопирован!');
+            });
+        }
+
+        function showError(message) {
+            errorDiv.textContent = message;
+            errorDiv.classList.add('visible');
+        }
+
+        function showStatus(message) {
+            statusDiv.textContent = message;
+            statusDiv.classList.add('visible');
+        }
+
+        function hideMessages() {
+            errorDiv.classList.remove('visible');
+            statusDiv.classList.remove('visible');
+        }
+
+        cutEnabled.addEventListener('change', () => {
+            cutTimestamp.disabled = !cutEnabled.checked;
+        });
+
+        demoCheckbox.addEventListener('change', () => {
+            if (demoCheckbox.checked) {
+                cutEnabled.checked = false;
+                cutTimestamp.disabled = true;
+            }
+        });
+
+        socket.on('connect', () => {
+            console.log('Connected to server');
+        });
+
+        socket.on('status', (data) => {
+            isTranscribing = data.active;
+
+            if (isTranscribing) {
+                setInputsDisabled(true);
+                startBtn.style.display = 'none';
+                stopBtn.style.display = 'inline-block';
+                progressSection.classList.add('visible');
+                hideMessages();
+            } else {
+                setInputsDisabled(false);
+                startBtn.style.display = 'inline-block';
+                stopBtn.style.display = 'none';
+                if (!data.cancelled) {
+                    progressSection.classList.remove('visible');
+                }
+            }
+
+            if (data.cancelled) {
+                showStatus('Преобразование прервано');
+            }
+        });
+
+        socket.on('progress', (data) => {
+            document.getElementById('progressBarFill').style.width = data.progress + '%';
+            document.getElementById('progressValue').textContent = data.progress + '%';
+            document.getElementById('speedValue').textContent = data.speed.toFixed(2) + 'x';
+            document.getElementById('ramValue').textContent = data.ram.toFixed(1) + '%';
+            document.getElementById('swapValue').textContent = data.swap.toFixed(1) + '%';
+        });
+
+        socket.on('result', (data) => {
+            resultSection.classList.remove('visible');
+
+            if (data.success) {
+                resultText.value = data.text;
+                resultSection.classList.add('visible');
+            } else {
+                showError(data.error || 'Ошибка при обработке');
+            }
+        });
+
+        stopBtn.addEventListener('click', () => {
+            socket.emit('cancel');
+        });
+
+        document.getElementById('transcribeForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const file = audioFile.files[0];
+
+            if (!file) {
+                showError('Пожалуйста, выберите файл');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('audio', file);
+            formData.append('demo', demoCheckbox.checked);
+            formData.append('cut_enabled', cutEnabled.checked);
+            formData.append('cut_timestamp', cutTimestamp.value);
+            formData.append('amp', ampField.value);
+
+            hideMessages();
+            resultSection.classList.remove('visible');
+
+            try {
+                const response = await fetch('/transcribe', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (!data.success) {
+                    showError(data.error || 'Ошибка при запуске');
+                }
+            } catch (err) {
+                showError('Ошибка соединения с сервером');
+            }
+        });
+    </script>
+</body>
+</html>

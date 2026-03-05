@@ -1,0 +1,310 @@
+# Speech-to-Text (Vosk Russian) - Agent Guide
+
+## Project Overview
+
+Flask-based speech-to-text application that uses Vosk Russian model to transcribe WAV audio files. Supports both CLI and web interface.
+
+## Project Structure
+
+```
+.
+├── app.py              # Flask web server (port 8001)
+├── transcriber.py      # Core business logic - Transcriber class
+├── transcribe.py       # CLI transcription script
+├── templates/
+│   └── index.html     # Web UI (Russian language)
+├── model/             # Vosk Russian model directory (required)
+└── requirements.txt   # Python dependencies
+```
+
+## Essential Commands
+
+### Setup
+
+```bash
+# Activate virtual environment
+source venv/bin/activate
+
+# Install dependencies
+pip install -r requirements.txt
+```
+
+### Running the Application
+
+```bash
+# Start web server (runs on http://localhost:8001)
+python app.py
+
+# CLI transcription - basic usage
+./transcribe.py input.wav
+
+# CLI transcription with custom output
+./transcribe.py input.wav output.txt
+
+# Demo mode - process only first 2 minutes (for testing)
+./transcribe.py input.wav --demo
+
+# Demo mode with output file
+./transcribe.py input.wav output.txt --demo
+
+# Cut audio from 0 to timestamp (HH:MM:SS)
+./transcribe.py input.wav --cut 00:05:30
+
+# Cut with amplification (boost speech frequencies)
+./transcribe.py input.wav --cut 00:10:00 --amp 5
+
+# Full example: cut, amplify, save to custom output
+./transcribe.py input.wav output.txt --cut 00:15:00 --amp 8
+```
+
+## Audio Requirements
+
+**Critical**: The application accepts WAV files with specific parameters:
+- **Format**: WAV (PCM or IEEE Float)
+- **Bit depth**: 16-bit PCM (2 bytes/sample) or 32-bit IEEE Float (auto-converted to 16-bit PCM)
+- **Sample rate**: 8kHz, 16kHz, or 48kHz only
+- **Channels**: Mono or stereo (automatically converted to mono)
+
+IEEE Float WAV files are automatically converted to 16-bit PCM format before transcription. Stereo audio is converted to mono by averaging channels during transcription.
+
+## Dependencies
+
+- `vosk` - Speech recognition engine
+- `flask` - Web framework
+- `psutil` - System monitoring (RAM/swap usage)
+- `scipy` - Audio processing (filtering, amplification) and reading IEEE Float WAV files
+- `numpy` - Numerical computing for audio data
+
+## Code Architecture
+
+### Transcriber Class (`transcriber.py`)
+
+Core class that handles speech recognition:
+
+- `__init__(model_path='model')` - Initialize with Vosk model path
+- `transcribe(audio_path)` - Transcribe audio file, return text as string
+- `transcribe_to_file(audio_path, output_path)` - Transcribe and save to file
+- `_convert_to_mono(data, nchannels, sampwidth)` - Private method for stereo-to-mono conversion
+
+**Key patterns**:
+- Uses `wave` module to read WAV files
+- Processes audio in 4000-frame chunks
+- Calls `gc.collect()` after accepting each chunk to manage memory
+- Displays progress bar with speed, RAM, and swap usage
+- Returns JSON from Vosk, extracts text field from each result
+
+### Flask App (`app.py`)
+
+Simple web interface with two routes:
+- `/` - Render web UI template
+- `/transcribe` (POST) - Accept uploaded WAV file, return transcription JSON
+
+**Important**: Transcriber is lazily loaded as a global singleton to avoid reloading the model on every request.
+
+### CLI Script (`transcribe.py`)
+
+Provides additional audio processing features:
+- `amplify_speech()` - Bandpass filter (80Hz to 8kHz) + amplification
+- `extract_audio_to_timestamp()` - Cut audio from 0 to HH:MM:SS
+- `extract_first_minutes()` - Extract first 2 minutes (demo mode)
+- `transcribe_audio()` - Orchestrate processing pipeline
+
+**Audio processing pipeline**:
+1. Optionally extract portion of audio (demo or cut)
+2. Optionally amplify speech frequencies
+3. Transcribe using Transcriber class
+4. Save output to file
+
+## Naming Conventions
+
+- **Classes**: PascalCase (`Transcriber`)
+- **Functions/methods**: snake_case (`transcribe`, `transcribe_to_file`, `_convert_to_mono`)
+- **Private methods**: Leading underscore (`_convert_to_mono`)
+- **Variables**: snake_case (`audio_path`, `amp_db`, `total_frames`)
+- **Constants**: UPPERCASE_SNAKE_CASE (none defined, but follow this pattern)
+
+## Code Style Patterns
+
+### Memory Management
+
+**Critical**: The application processes large audio files and requires careful memory handling:
+
+```python
+# Explicit garbage collection after processing chunks
+gc.collect()
+
+# Delete large objects explicitly
+del data, samples, samples_float, filtered, amplified
+gc.collect()
+```
+
+### Progress Reporting
+
+Transcription progress is reported via stdout updates (in-place updates with `\r`):
+
+```python
+sys.stdout.write(f"\rTranscribing... {progress}% | Speed: {speed:.2f}x | RAM: {ram_percent:.1f}% | Swap: {swap_percent:.1f}%")
+sys.stdout.flush()
+```
+
+### Error Handling
+
+- `ValueError` for invalid audio format
+- JSON response format for web API: `{'success': True/False, 'text': ...}` or `{'success': False, 'error': ...}`
+- File existence checks before processing
+- Temporary files cleaned up in `finally` blocks
+
+### Temporary File Handling
+
+Uses `tempfile.NamedTemporaryFile(delete=False, suffix='.wav')` for intermediate audio files, then manually deletes them:
+
+```python
+temp_files = []
+with tempfile.NamedTemporaryFile(delete=False, suffix='.wav') as tmp:
+    temp_file = tmp.name
+    temp_files.append(temp_file)
+
+# ... process ...
+
+for f in temp_files:
+    if os.path.exists(f):
+        os.unlink(f)
+```
+
+## Important Gotchas
+
+1. **Model directory**: The `model/` directory must exist and contain a valid Vosk Russian model before running. The application will exit with an error if missing.
+
+2. **Audio validation**: The application supports both 16-bit PCM and 32-bit IEEE Float WAV formats at 8kHz/16kHz/48kHz. IEEE Float files are automatically converted to 16-bit PCM before transcription. Other formats will raise `ValueError`.
+
+3. **Memory usage**: Long audio files can consume significant RAM. The code includes explicit garbage collection calls after each processing chunk.
+
+4. **Sample rate limits**: For amplification, the high frequency limit is `min(8000, int(nyquist * 0.9))` to stay within the model's supported range.
+
+5. **Mono conversion**: Stereo audio is always converted to mono by averaging channels, not by selecting one channel.
+
+6. **No automated tests**: There are no test files in the repository. When making changes, test manually with valid WAV files.
+
+7. **No linting/formatter configuration**: There is no `.flake8`, `.pylintrc`, `black`, or `ruff` configuration. Follow existing code style.
+
+8. **Russian language UI**: The web interface (`templates/index.html`) is in Russian. Any UI changes should maintain Russian language.
+
+9. **Web server binding**: Flask app runs on `host='0.0.0.0'` (all interfaces) on port 8001 with debug mode enabled.
+
+10. **Amplification safety**: Audio amplification includes clipping prevention - if amplified values exceed 32767, they are scaled back to prevent distortion.
+
+11. **IEEE Float conversion**: WAV files with IEEE Float format are automatically converted to 16-bit PCM using scipy. The conversion is done in-place with temporary files that are cleaned up after processing. This applies to all audio processing functions (transcription, demo mode, cut mode, and amplification).
+
+## Audio Processing Details
+
+### Mono Conversion Algorithm
+
+When converting stereo to mono, the code averages all channels:
+
+```python
+for i in range(samples_per_channel):
+    channel_values = []
+    for ch in range(nchannels):
+        offset = (i * nchannels + ch) * sampwidth
+        sample_bytes = data[offset:offset + sampwidth]
+        value = struct.unpack('<h', sample_bytes)[0]
+        channel_values.append(value)
+    
+    avg_value = sum(channel_values) // nchannels
+    mono_data.extend(struct.pack('<h', avg_value))
+```
+
+### Speech Amplification
+
+Bandpass filter (80-8000Hz) + amplification applied:
+
+```python
+b, a = signal.butter(4, [low, high], btype='band')
+zi = signal.lfilter_zi(b, a)
+
+# For each chunk:
+filtered, zi = signal.lfilter(b, a, samples_float, zi=zi)
+amp_factor = 10 ** (amp_db / 20)
+amplified = filtered * amp_factor
+
+# Clipping protection
+max_val = np.max(np.abs(amplified))
+if max_val > 32767:
+    amplified = amplified * (32767 / max_val)
+```
+
+### IEEE Float to PCM Conversion
+
+When the application encounters a WAV file with IEEE Float format (format tag 3), it automatically converts it to 16-bit PCM:
+
+```python
+from scipy.io import wavfile
+import numpy as np
+
+# Read IEEE Float file
+framerate, data = wavfile.read(input_path)
+
+# Convert stereo to mono if needed
+if len(data.shape) == 2:
+    data = np.mean(data, axis=1)
+
+# Convert to 16-bit PCM
+data_int16 = (data * 32767).astype(np.int16)
+
+# Save as PCM
+wavfile.write(output_path, framerate, data_int16)
+```
+
+This conversion is applied in all audio processing functions:
+- `Transcriber.transcribe_with_progress()` - Converts before transcription
+- `extract_first_minutes()` - Converts before extracting first 2 minutes
+- `extract_audio_to_timestamp()` - Converts before cutting audio
+- `amplify_speech()` - Converts before applying amplification
+
+## Working with the Web API
+
+### Upload Endpoint
+
+**URL**: `POST /transcribe`
+
+**Request**: `multipart/form-data` with file field named `audio`
+
+**Response format**:
+```json
+{
+  "success": true,
+  "text": "transcribed text here..."
+}
+```
+
+Error response:
+```json
+{
+  "success": false,
+  "error": "Error message"
+}
+```
+
+**Status codes**:
+- `200` - Success
+- `400` - Bad request (no file, wrong format, invalid audio)
+- `500` - Internal server error during transcription
+
+## Testing Recommendations
+
+Since there are no automated tests:
+
+1. Test with short WAV files in demo mode (`--demo`)
+2. Test with various sample rates (8kHz, 16kHz, 48kHz)
+3. Test stereo and mono files
+4. Test amplification with quiet audio
+5. Test timestamp cutting functionality
+6. Test web interface by uploading WAV through browser
+7. Verify temporary files are cleaned up after processing
+
+## Common Issues
+
+1. **"Model directory not found"**: Ensure `model/` directory exists with valid Vosk model
+2. **"Audio must be WAV format PCM, 16-bit..."**: Check audio file format with `file` command or audio editor
+3. **High memory usage**: Expected with long audio files; code includes garbage collection
+4. **Slow transcription**: Normal; Vosk is CPU-intensive. Monitor progress via stdout (CLI) or browser loading state (web)

@@ -1,0 +1,11 @@
+venv/
+*.pyc
+__pycache__/
+.crush
+model.zip
+download/
+model/
+*.wav
+*.txt
+
+
