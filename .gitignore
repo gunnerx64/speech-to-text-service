@@ -8,5 +8,7 @@ model/
 *.wav
 output.txt
 model.zip
+logs
+start.sh
 
 
