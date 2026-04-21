@@ -2,18 +2,21 @@
 
 ## Project Overview
 
-Flask-based speech-to-text application that uses Vosk Russian model to transcribe WAV audio files. Supports both CLI and web interface.
+Flask-based speech-to-text application that uses Vosk Russian model to transcribe WAV audio files. Supports CLI, file upload web interface, and live microphone recording mode.
 
 ## Project Structure
 
 ```
 .
-├── app.py                   # Flask web server (port 8001)
+├── app.py                   # Flask web server (port 8001) + WebSocket handlers
 ├── transcriber.py           # Core business logic - Transcriber class
+├── transcription_worker.py  # Worker thread: pre-loaded model, live sessions, offline queue
 ├── transcribe.py            # CLI transcription script
 ├── llm_postprocessor.py     # LLM-based text post-processor
 ├── templates/
-│   └── index.html          # Web UI (Russian language)
+│   └── index.html          # Web UI (English, File Upload + Live Recording modes)
+├── static/js/
+│   └── socket.io.min.js     # Socket.IO v4.6.1 client
 ├── model/                  # Vosk Russian model directory (required)
 └── requirements.txt        # Python dependencies
 ```
@@ -119,7 +122,7 @@ The application supports LLM-based post-processing to restore punctuation and ca
 
 Core class that handles speech recognition:
 
-- `__init__(model_path='model')` - Initialize with Vosk model path
+- `__init__(model_path='model', model=None)` - Initialize with Vosk model path or pre-loaded Model object
 - `transcribe(audio_path)` - Transcribe audio file, return text as string
 - `transcribe_to_file(audio_path, output_path)` - Transcribe and save to file
 - `transcribe_with_progress(audio_path, progress_callback, stage)` - Transcribe with progress updates
@@ -135,11 +138,46 @@ Core class that handles speech recognition:
 
 ### Flask App (`app.py`)
 
-Simple web interface with two routes:
+Web interface with routes and WebSocket handlers:
 - `/` - Render web UI template
 - `/transcribe` (POST) - Accept uploaded WAV file, return transcription JSON
 
-**Important**: Transcriber is lazily loaded as a global singleton to avoid reloading the model on every request.
+**WebSocket events (client → server)**:
+- `live_start` - Start live recording session
+- `live_audio_chunk` - Send raw PCM audio data (Int16 binary)
+- `live_stop` - Stop recording session
+- `llm_post_process` - Request LLM post-processing of live text
+- `cancel` - Cancel offline transcription
+
+**WebSocket events (server → client)**:
+- `live_started` / `live_error` - Session start response
+- `live_partial_result` - Interim recognition result (while speaking)
+- `live_final_result` - Finalized segment text + accumulated full text
+- `live_stopped` - Session ended with complete text
+- `llm_post_process_result` / `llm_post_process_error` - LLM response
+- `progress`, `result`, `status`, `log` - Offline mode events
+
+**Important**: The Vosk model is loaded once at startup in the TranscriptionWorker thread and shared across all requests.
+
+### Transcription Worker (`transcription_worker.py`)
+
+Manages the pre-loaded Vosk model in a dedicated thread:
+- `TranscriptionWorker` - Loads model at startup, provides offline queue and live session management
+- `LiveSession` - Per-session KaldiRecognizer for live streaming recognition
+
+**Key methods**:
+- `start()` - Start worker thread and load model (blocks until loaded)
+- `submit_offline(audio_path, callbacks)` - Queue offline transcription job
+- `create_live_session(session_id, sample_rate)` - Create live session
+- `process_live_chunk(session_id, data)` - Feed audio to live session (called from SocketIO handler)
+- `finalize_live_session(session_id)` - End session, return full text
+
+**Architecture**:
+- Model loads once in worker thread, shared via `model_loaded` event
+- Offline jobs processed sequentially from a queue
+- Live sessions handled directly from SocketIO handlers (AcceptWaveform is fast)
+- Each live session has its own KaldiRecognizer (not thread-safe, but SocketIO serializes per-client)
+- Offline transcription reuses the pre-loaded model via `Transcriber(model=worker.model)`
 
 ### CLI Script (`transcribe.py`)
 
@@ -249,7 +287,7 @@ for f in temp_files:
 
 7. **No linting/formatter configuration**: There is no `.flake8`, `.pylintrc`, `black`, or `ruff` configuration. Follow existing code style.
 
-8. **Russian language UI**: The web interface (`templates/index.html`) is in Russian. Any UI changes should maintain Russian language.
+8. **UI language**: The web interface (`templates/index.html`) is in English. Any UI changes should maintain English language.
 
 9. **Web server binding**: Flask app runs on `host='0.0.0.0'` (all interfaces) on port 8001 with debug mode enabled.
 
@@ -408,6 +446,12 @@ Error response:
 - `400` - Bad request (no file, wrong format, invalid audio)
 - `500` - Internal server error during transcription
 
+16. **Live recording mode**: The web UI has two modes - File Upload and Live Recording. Live mode uses the browser's microphone via `getUserMedia`, captures raw PCM audio, resamples to 16kHz, converts to Int16, and sends 1-second chunks over WebSocket. The backend maintains a per-session `KaldiRecognizer` and streams back partial/final results in real-time.
+
+17. **Live audio pipeline**: Browser captures at native sample rate → resamples to 16kHz → converts Float32 to Int16 → buffers until 1 second of audio → sends as ArrayBuffer over Socket.IO → backend feeds to KaldiRecognizer → emits partial/final results back.
+
+18. **LLM post-processing in live mode**: After recording stops, the user can click "LLM Post-process" to restore punctuation. This sends the accumulated text via WebSocket to the server, which processes it with the LLM and returns the result.
+
 ## Testing Recommendations
 
 Since there are no automated tests:
@@ -422,6 +466,10 @@ Since there are no automated tests:
 8. Test LLM post-processing with and without the `--post-process` flag
 9. Test post-processing with timeout errors (simulate by using a slow LLM server)
 10. Verify that when post-processing fails, raw text is saved to `output.txt` and warnings are displayed
+11. Test live recording mode: start/stop, verify real-time text appears
+12. Test live mode LLM post-process button after recording
+13. Test mode switching between File Upload and Live Recording
+14. Test that mode switching while recording stops the recording
 
 ## Common Issues
 

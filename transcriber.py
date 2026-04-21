@@ -13,9 +13,9 @@ from vosk import Model, KaldiRecognizer
 from llm_postprocessor import LLMPostProcessor
 
 class Transcriber:
-    def __init__(self, model_path='model'):
+    def __init__(self, model_path='model', model=None):
         self.model_path = model_path
-        self.model = Model(model_path)
+        self.model = model if model else Model(model_path)
 
     def transcribe(self, audio_path):
         """Transcribe audio file and return text."""

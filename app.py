@@ -1,26 +1,32 @@
 import os
+import uuid
 import tempfile
 import threading
 from flask import Flask, render_template, request, jsonify
 from flask_socketio import SocketIO, emit
-from transcriber import Transcriber
+from transcription_worker import TranscriptionWorker
 from transcribe import transcribe_audio, extract_first_minutes, extract_audio_to_timestamp, amplify_speech
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = 'speech-to-text-secret'
 socketio = SocketIO(app, cors_allowed_origins="*")
 
+worker = TranscriptionWorker()
+
 transcription_active = False
 transcription_thread = None
 cancel_requested = False
+
 
 @app.route('/')
 def index():
     return render_template('index.html')
 
+
 @socketio.on('connect')
 def handle_connect():
     emit('status', {'active': transcription_active})
+
 
 @socketio.on('cancel')
 def handle_cancel():
@@ -28,6 +34,81 @@ def handle_cancel():
     if transcription_active:
         cancel_requested = True
         emit('status', {'active': False, 'cancelled': True})
+
+
+@socketio.on('live_start')
+def handle_live_start():
+    session_id = request.sid
+    try:
+        worker.create_live_session(session_id, sample_rate=16000)
+        emit('live_started')
+    except Exception as e:
+        emit('live_error', {'error': str(e)})
+
+
+@socketio.on('live_audio_chunk')
+def handle_live_audio_chunk(data):
+    session_id = request.sid
+    session = worker.get_live_session(session_id)
+    if session is None:
+        emit('live_error', {'error': 'No active session'})
+        return
+
+    results = session.process_chunk(data)
+    for r in results:
+        if r['type'] == 'partial':
+            emit('live_partial_result', {'text': r['text']})
+        elif r['type'] == 'final':
+            emit('live_final_result', {
+                'text': r['text'],
+                'full_text': session.get_full_text(),
+            })
+
+
+@socketio.on('live_stop')
+def handle_live_stop():
+    session_id = request.sid
+    session = worker.remove_live_session(session_id)
+    if session is None:
+        emit('live_error', {'error': 'No active session'})
+        return
+
+    full_text = session.finalize()
+    emit('live_stopped', {'text': full_text})
+
+
+@socketio.on('llm_post_process')
+def handle_llm_post_process(data):
+    text = data.get('text', '')
+    if not text:
+        emit('llm_post_process_error', {'error': 'No text to process'})
+        return
+
+    from llm_postprocessor import LLMPostProcessor
+    processor = LLMPostProcessor()
+
+    if not processor.is_available():
+        emit('llm_post_process_error', {'error': 'LLM service unavailable'})
+        return
+
+    def post_progress_callback(progress):
+        emit('progress', {
+            'progress': progress,
+            'speed': 0,
+            'ram': 0,
+            'swap': 0,
+            'stage': 'post-process'
+        })
+        return True
+
+    try:
+        processed_text, error = processor.post_process(text, post_progress_callback)
+        if error:
+            emit('log', {'message': f'WARNING: {error}'})
+        emit('llm_post_process_result', {'text': processed_text, 'warning': error})
+    except Exception as e:
+        emit('llm_post_process_error', {'error': str(e)})
+
 
 @app.route('/transcribe', methods=['POST'])
 def transcribe():
@@ -111,7 +192,9 @@ def transcribe():
                     amplify_speech(input_file, amp_file, amp_db)
                     input_file = amp_file
 
-                transcriber = Transcriber()
+                worker._ensure_model()
+                from transcriber import Transcriber
+                transcriber = Transcriber(model=worker.model)
                 text = transcriber.transcribe_with_progress(input_file, progress_callback)
 
                 if cancel_requested:
@@ -180,5 +263,12 @@ def transcribe():
 
     return jsonify({'success': True, 'message': 'Transcription started'})
 
+
 if __name__ == '__main__':
-    socketio.run(app, host='0.0.0.0', port=8001, debug=True)
+    import os as _os
+    if _os.environ.get('WERKZEUG_RUN_MAIN') == 'true' or not app.debug:
+        worker.start()
+    try:
+        socketio.run(app, host='0.0.0.0', port=8001, debug=True, use_reloader=False)
+    finally:
+        worker.stop()

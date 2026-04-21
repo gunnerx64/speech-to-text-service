@@ -90,6 +90,173 @@
         input:disabled, button:disabled {
             opacity: 0.6;
         }
+
+        /* Mode switch */
+        .mode-switch {
+            display: flex;
+            gap: 0;
+            margin-bottom: 25px;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        .mode-switch input[type="radio"] {
+            display: none;
+        }
+        .mode-switch label {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex: 1;
+            padding: 14px 20px;
+            margin: 0;
+            font-weight: 500;
+            color: #555;
+            background: #f9f9f9;
+            cursor: pointer;
+            transition: all 0.3s;
+            text-align: center;
+        }
+        .mode-switch label:not(:last-child) {
+            border-right: 1px solid #ddd;
+        }
+        .mode-switch input[type="radio"]:checked + label {
+            background: #4CAF50;
+            color: white;
+        }
+        .mode-switch input[type="radio"]:disabled + label {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        /* Live mode */
+        .live-controls {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        .rec-btn {
+            width: 70px;
+            height: 70px;
+            border-radius: 50%;
+            background: #f44336;
+            color: white;
+            font-size: 16px;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: none;
+            cursor: pointer;
+            transition: all 0.3s;
+            flex: none;
+            padding: 0;
+        }
+        .rec-btn:hover:not(:disabled) {
+            background: #d32f2f;
+            transform: scale(1.05);
+        }
+        .rec-btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .rec-btn.recording {
+            background: #d32f2f;
+            animation: pulse 1.5s infinite;
+        }
+        .stop-rec-btn {
+            width: 70px;
+            height: 70px;
+            border-radius: 50%;
+            background: #333;
+            color: white;
+            font-size: 14px;
+            font-weight: bold;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            border: none;
+            cursor: pointer;
+            transition: all 0.3s;
+            flex: none;
+            padding: 0;
+        }
+        .stop-rec-btn:hover {
+            background: #555;
+        }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(244, 67, 54, 0.6); }
+            70% { box-shadow: 0 0 0 15px rgba(244, 67, 54, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(244, 67, 54, 0); }
+        }
+        .recording-indicator {
+            display: none;
+            align-items: center;
+            gap: 8px;
+            color: #f44336;
+            font-weight: 500;
+            font-size: 15px;
+        }
+        .recording-indicator.active {
+            display: flex;
+        }
+        .rec-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #f44336;
+            animation: blink 1s infinite;
+        }
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+
+        /* Waveform visualizer */
+        .waveform-container {
+            width: 100%;
+            height: 60px;
+            background: #f9f9f9;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            overflow: hidden;
+            margin-bottom: 15px;
+        }
+        .waveform-container canvas {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Live partial text */
+        .live-partial {
+            min-height: 24px;
+            padding: 8px 12px;
+            color: #999;
+            font-style: italic;
+            font-size: 14px;
+            margin-bottom: 10px;
+            border-left: 3px solid #ddd;
+            padding-left: 12px;
+        }
+
+        /* LLM post-process button for live mode */
+        .llm-btn {
+            background: #2196F3;
+            margin-top: 10px;
+            flex: none;
+            padding: 10px 20px;
+            font-size: 14px;
+        }
+        .llm-btn:hover:not(:disabled) {
+            background: #1976D2;
+        }
+        .llm-btn:disabled {
+            background: #ccc;
+        }
+
+        /* Progress section */
         .progress-section {
             margin-top: 30px;
             display: none;
@@ -125,6 +292,8 @@
             background: #4CAF50;
             transition: width 0.3s;
         }
+
+        /* Result section */
         .result-section {
             margin-top: 30px;
             display: none;
@@ -170,6 +339,8 @@
             height: 16px;
             fill: white;
         }
+
+        /* Error / Status */
         .error {
             color: #d32f2f;
             padding: 10px;
@@ -198,40 +369,73 @@
     <div class="container">
         <h1>Speech-to-Text Converter</h1>
 
-        <form id="transcribeForm">
-            <div class="form-group">
-                <label for="audioFile">Select audio file (.wav):</label>
-                <input type="file" id="audioFile" accept=".wav" required>
+        <!-- Mode switch -->
+        <div class="mode-switch">
+            <input type="radio" id="modeFile" name="mode" value="file" checked>
+            <label for="modeFile">File Upload</label>
+            <input type="radio" id="modeLive" name="mode" value="live">
+            <label for="modeLive">Live Recording</label>
+        </div>
+
+        <!-- File mode block -->
+        <div id="fileModeBlock">
+            <form id="transcribeForm">
+                <div class="form-group">
+                    <label for="audioFile">Select audio file (.wav):</label>
+                    <input type="file" id="audioFile" accept=".wav" required>
+                </div>
+
+                <div class="form-group">
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="demoCheckbox">
+                        <label for="demoCheckbox">Demo mode (first 2 minutes)</label>
+                    </div>
+
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="cutEnabled">
+                        <label for="cutEnabled">Cut audio:</label>
+                        <input type="text" id="cutTimestamp" placeholder="HH:MM:SS or HH:MM:SS-HH:MM:SS" disabled>
+                    </div>
+
+                    <div class="checkbox-group">
+                        <label for="ampField">Amplify sound (dB):</label>
+                        <input type="number" id="ampField" step="0.1" placeholder="e.g. 10">
+                    </div>
+
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="postProcessCheckbox">
+                        <label for="postProcessCheckbox">LLM Post-processing</label>
+                    </div>
+                </div>
+
+                <div class="button-group">
+                    <button type="submit" class="start-btn" id="startBtn">Convert</button>
+                    <button type="button" class="stop-btn" id="stopBtn">Cancel</button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Live mode block -->
+        <div id="liveModeBlock" style="display: none;">
+            <div class="live-controls">
+                <button type="button" class="rec-btn" id="recBtn">REC</button>
+                <button type="button" class="stop-rec-btn" id="stopRecBtn">STOP</button>
+                <div class="recording-indicator" id="recordingIndicator">
+                    <span class="rec-dot"></span>
+                    Recording...
+                </div>
             </div>
 
-            <div class="form-group">
-                <div class="checkbox-group">
-                    <input type="checkbox" id="demoCheckbox">
-                    <label for="demoCheckbox">Demo mode (first 2 minutes)</label>
-                </div>
-
-                <div class="checkbox-group">
-                    <input type="checkbox" id="cutEnabled">
-                    <label for="cutEnabled">Cut audio:</label>
-                    <input type="text" id="cutTimestamp" placeholder="HH:MM:SS or HH:MM:SS-HH:MM:SS" disabled>
-                </div>
-
-                <div class="checkbox-group">
-                    <label for="ampField">Amplify sound (dB):</label>
-                    <input type="number" id="ampField" step="0.1" placeholder="e.g. 10">
-                </div>
-
-                <div class="checkbox-group">
-                    <input type="checkbox" id="postProcessCheckbox">
-                    <label for="postProcessCheckbox">LLM Post-processing</label>
-                </div>
+            <div class="waveform-container" id="waveformContainer">
+                <canvas id="waveformCanvas"></canvas>
             </div>
+
+            <div class="live-partial" id="livePartial"></div>
 
             <div class="button-group">
-                <button type="submit" class="start-btn" id="startBtn">Convert</button>
-                <button type="button" class="stop-btn" id="stopBtn">Cancel</button>
+                <button type="button" class="llm-btn" id="llmPostProcessBtn" disabled>LLM Post-process</button>
             </div>
-        </form>
+        </div>
 
         <div class="error" id="error"></div>
         <div class="status" id="status"></div>
@@ -278,6 +482,11 @@
         const socket = io();
         let isTranscribing = false;
 
+        // DOM elements
+        const modeFile = document.getElementById('modeFile');
+        const modeLive = document.getElementById('modeLive');
+        const fileModeBlock = document.getElementById('fileModeBlock');
+        const liveModeBlock = document.getElementById('liveModeBlock');
         const audioFile = document.getElementById('audioFile');
         const demoCheckbox = document.getElementById('demoCheckbox');
         const cutEnabled = document.getElementById('cutEnabled');
@@ -292,6 +501,65 @@
         const resultSection = document.getElementById('resultSection');
         const resultText = document.getElementById('resultText');
 
+        // Live mode elements
+        const recBtn = document.getElementById('recBtn');
+        const stopRecBtn = document.getElementById('stopRecBtn');
+        const recordingIndicator = document.getElementById('recordingIndicator');
+        const waveformCanvas = document.getElementById('waveformCanvas');
+        const waveformContainer = document.getElementById('waveformContainer');
+        const livePartial = document.getElementById('livePartial');
+        const llmPostProcessBtn = document.getElementById('llmPostProcessBtn');
+
+        // Live recording state
+        let isRecording = false;
+        let audioContext = null;
+        let mediaStream = null;
+        let scriptProcessor = null;
+        let sourceNode = null;
+        let analyserNode = null;
+        let audioBuffers = [];
+        let nativeSampleRate = null;
+        let liveFullText = '';
+        let waveformAnimId = null;
+
+        const TARGET_SAMPLE_RATE = 16000;
+        const CHUNK_DURATION_MS = 1000;
+
+        // === Secure context check ===
+        const isSecureContext = window.isSecureContext;
+        const mediaDevicesAvailable = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+
+        function checkMicrophoneAccess() {
+            if (!isSecureContext || !mediaDevicesAvailable) {
+                recBtn.disabled = true;
+                return false;
+            }
+            return true;
+        }
+
+        // === Mode switching ===
+        function switchMode(mode) {
+            if (mode === 'file') {
+                fileModeBlock.style.display = 'block';
+                liveModeBlock.style.display = 'none';
+                if (isRecording) stopLiveRecording();
+            } else {
+                fileModeBlock.style.display = 'none';
+                liveModeBlock.style.display = 'block';
+                if (!checkMicrophoneAccess()) {
+                    showError(
+                        'Microphone requires a secure context (HTTPS or localhost). ' +
+                        'Open the page via https://localhost:8001 or http://localhost:8001'
+                    );
+                }
+            }
+            hideMessages();
+        }
+
+        modeFile.addEventListener('change', () => switchMode('file'));
+        modeLive.addEventListener('change', () => switchMode('live'));
+
+        // === File mode logic (unchanged) ===
         function setInputsDisabled(disabled) {
             audioFile.disabled = disabled;
             demoCheckbox.disabled = disabled;
@@ -299,6 +567,8 @@
             cutTimestamp.disabled = disabled || !cutEnabled.checked;
             ampField.disabled = disabled;
             postProcessCheckbox.disabled = disabled;
+            modeLive.disabled = disabled;
+            modeFile.disabled = disabled;
         }
 
         function copyText() {
@@ -314,11 +584,13 @@
         function showError(message) {
             errorDiv.textContent = message;
             errorDiv.classList.add('visible');
+            statusDiv.classList.remove('visible');
         }
 
         function showStatus(message) {
             statusDiv.textContent = message;
             statusDiv.classList.add('visible');
+            errorDiv.classList.remove('visible');
         }
 
         function hideMessages() {
@@ -337,6 +609,244 @@
             }
         });
 
+        // === Live recording logic ===
+        function resample(buffer, fromRate, toRate) {
+            if (fromRate === toRate) return buffer;
+            const ratio = fromRate / toRate;
+            const newLength = Math.round(buffer.length / ratio);
+            const result = new Float32Array(newLength);
+            for (let i = 0; i < newLength; i++) {
+                const srcIndex = i * ratio;
+                const srcFloor = Math.floor(srcIndex);
+                const srcCeil = Math.min(srcFloor + 1, buffer.length - 1);
+                const frac = srcIndex - srcFloor;
+                result[i] = buffer[srcFloor] * (1 - frac) + buffer[srcCeil] * frac;
+            }
+            return result;
+        }
+
+        function float32ToInt16(float32Array) {
+            const int16 = new Int16Array(float32Array.length);
+            for (let i = 0; i < float32Array.length; i++) {
+                const s = Math.max(-1, Math.min(1, float32Array[i]));
+                int16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+            }
+            return int16;
+        }
+
+        function initWaveform() {
+            const canvas = waveformCanvas;
+            const rect = waveformContainer.getBoundingClientRect();
+            canvas.width = rect.width;
+            canvas.height = rect.height;
+        }
+
+
+        function drawWaveform() {
+            if (!analyserNode || !isRecording) return;
+
+            const canvas = waveformCanvas;
+            const ctx = canvas.getContext('2d');
+            const bufferLength = analyserNode.frequencyBinCount;
+            const dataArray = new Uint8Array(bufferLength);
+            analyserNode.getByteTimeDomainData(dataArray);
+
+            ctx.fillStyle = '#f9f9f9';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#4CAF50';
+            ctx.beginPath();
+
+            const sliceWidth = canvas.width / bufferLength;
+            let x = 0;
+
+            for (let i = 0; i < bufferLength; i++) {
+                const v = dataArray[i] / 128.0;
+                const y = v * canvas.height / 2;
+                if (i === 0) {
+                    ctx.moveTo(x, y);
+                } else {
+                    ctx.lineTo(x, y);
+                }
+                x += sliceWidth;
+            }
+
+            ctx.lineTo(canvas.width, canvas.height / 2);
+            ctx.stroke();
+
+            waveformAnimId = requestAnimationFrame(drawWaveform);
+        }
+
+        function stopWaveform() {
+            if (waveformAnimId) {
+                cancelAnimationFrame(waveformAnimId);
+                waveformAnimId = null;
+            }
+            const canvas = waveformCanvas;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#f9f9f9';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+
+        async function startLiveRecording() {
+            if (!mediaDevicesAvailable) {
+                showError(
+                    'Microphone requires a secure context (HTTPS or localhost). ' +
+                    'Open the page via https://localhost:8001 or http://localhost:8001'
+                );
+                return;
+            }
+            try {
+                mediaStream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        channelCount: 1,
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        autoGainControl: true
+                    }
+                });
+
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                nativeSampleRate = audioContext.sampleRate;
+
+                sourceNode = audioContext.createMediaStreamSource(mediaStream);
+
+                analyserNode = audioContext.createAnalyser();
+                analyserNode.fftSize = 2048;
+                sourceNode.connect(analyserNode);
+
+                scriptProcessor = audioContext.createScriptProcessor(4096, 1, 1);
+                sourceNode.connect(scriptProcessor);
+                scriptProcessor.connect(audioContext.destination);
+
+                audioBuffers = [];
+                liveFullText = '';
+
+                const samplesPerChunk = Math.floor(nativeSampleRate * CHUNK_DURATION_MS / 1000);
+
+                scriptProcessor.onaudioprocess = (e) => {
+                    if (!isRecording) return;
+
+                    const channelData = e.inputBuffer.getChannelData(0);
+                    audioBuffers.push(new Float32Array(channelData));
+
+                    const totalSamples = audioBuffers.reduce((sum, buf) => sum + buf.length, 0);
+
+                    if (totalSamples >= samplesPerChunk) {
+                        const concatenated = new Float32Array(totalSamples);
+                        let offset = 0;
+                        for (const buf of audioBuffers) {
+                            concatenated.set(buf, offset);
+                            offset += buf.length;
+                        }
+                        audioBuffers = [];
+
+                        const resampled = resample(concatenated, nativeSampleRate, TARGET_SAMPLE_RATE);
+                        const int16 = float32ToInt16(resampled);
+
+                        socket.emit('live_audio_chunk', int16.buffer);
+                    }
+                };
+
+                isRecording = true;
+                liveFullText = '';
+                livePartial.textContent = '';
+
+                socket.emit('live_start');
+
+                recBtn.style.display = 'none';
+                stopRecBtn.style.display = 'flex';
+                recordingIndicator.classList.add('active');
+                recBtn.classList.add('recording');
+
+                resultSection.classList.remove('visible');
+                resultText.value = '';
+                hideMessages();
+
+                llmPostProcessBtn.disabled = true;
+
+                initWaveform();
+                drawWaveform();
+
+            } catch (err) {
+                showError('Microphone access denied: ' + err.message);
+            }
+        }
+
+        function stopLiveRecording() {
+            isRecording = false;
+
+            // Flush remaining audio
+            if (audioBuffers.length > 0 && socket.connected) {
+                const totalSamples = audioBuffers.reduce((sum, buf) => sum + buf.length, 0);
+                const concatenated = new Float32Array(totalSamples);
+                let offset = 0;
+                for (const buf of audioBuffers) {
+                    concatenated.set(buf, offset);
+                    offset += buf.length;
+                }
+                audioBuffers = [];
+
+                if (concatenated.length > 0) {
+                    const resampled = resample(concatenated, nativeSampleRate, TARGET_SAMPLE_RATE);
+                    const int16 = float32ToInt16(resampled);
+                    socket.emit('live_audio_chunk', int16.buffer);
+                }
+            }
+
+            socket.emit('live_stop');
+
+            if (scriptProcessor) {
+                scriptProcessor.disconnect();
+                scriptProcessor.onaudioprocess = null;
+                scriptProcessor = null;
+            }
+            if (sourceNode) {
+                sourceNode.disconnect();
+                sourceNode = null;
+            }
+            if (analyserNode) {
+                analyserNode.disconnect();
+                analyserNode = null;
+            }
+            if (audioContext) {
+                audioContext.close();
+                audioContext = null;
+            }
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(t => t.stop());
+                mediaStream = null;
+            }
+
+            recBtn.style.display = 'flex';
+            stopRecBtn.style.display = 'none';
+            recordingIndicator.classList.remove('active');
+            recBtn.classList.remove('recording');
+
+            stopWaveform();
+            livePartial.textContent = '';
+        }
+
+        recBtn.addEventListener('click', () => {
+            startLiveRecording();
+        });
+
+        stopRecBtn.addEventListener('click', () => {
+            stopLiveRecording();
+        });
+
+        // LLM post-process for live text
+        llmPostProcessBtn.addEventListener('click', () => {
+            const text = resultText.value;
+            if (!text) return;
+            llmPostProcessBtn.disabled = true;
+            showStatus('LLM: Post-processing...');
+            progressSection.classList.add('visible');
+            socket.emit('llm_post_process', { text: text });
+        });
+
+        // === Socket.IO event handlers ===
         socket.on('connect', () => {
             console.log('Connected to server');
         });
@@ -379,12 +889,67 @@
                 resultText.value = data.text;
                 resultSection.classList.add('visible');
             } else {
-                showError(data.error || 'Ошибка при обработке');
+                showError(data.error || 'Processing error');
             }
         });
 
         socket.on('log', (data) => {
             showStatus(data.message);
+        });
+
+        // Live mode socket events
+        socket.on('live_started', () => {
+            console.log('Live session started');
+        });
+
+        socket.on('live_partial_result', (data) => {
+            livePartial.textContent = data.text;
+        });
+
+        socket.on('live_final_result', (data) => {
+            livePartial.textContent = '';
+            if (data.full_text) {
+                liveFullText = data.full_text;
+            }
+            resultText.value = liveFullText;
+            resultSection.classList.add('visible');
+        });
+
+        socket.on('live_stopped', (data) => {
+            liveFullText = data.text;
+            resultText.value = liveFullText;
+            resultSection.classList.add('visible');
+            livePartial.textContent = '';
+
+            if (liveFullText.trim()) {
+                llmPostProcessBtn.disabled = false;
+            }
+        });
+
+        socket.on('live_error', (data) => {
+            showError(data.error);
+            if (isRecording) {
+                stopLiveRecording();
+            }
+        });
+
+        socket.on('llm_post_process_result', (data) => {
+            progressSection.classList.remove('visible');
+            if (data.text) {
+                resultText.value = data.text;
+            }
+            if (data.warning) {
+                showStatus('WARNING: ' + data.warning);
+            } else {
+                hideMessages();
+            }
+            llmPostProcessBtn.disabled = false;
+        });
+
+        socket.on('llm_post_process_error', (data) => {
+            progressSection.classList.remove('visible');
+            showError('LLM error: ' + data.error);
+            llmPostProcessBtn.disabled = false;
         });
 
         stopBtn.addEventListener('click', () => {
@@ -431,6 +996,11 @@
             } catch (err) {
                 showError('Server connection error');
             }
+        });
+
+        // Handle window resize for waveform canvas
+        window.addEventListener('resize', () => {
+            if (isRecording) initWaveform();
         });
     </script>
 </body>

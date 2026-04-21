@@ -125,9 +125,13 @@ class LLMPostProcessor:
         processed_chunks = []
         had_errors = False
         prompt_template = (
-            "context: given raw Russian text came after speech-to text operation, e.g. no punctuation, "
-            "no upper-case leading sentences. task: restore punctuation and upper-case first char in sentences. "
-            "do not use markdown, return only post-processed text"
+            "Context: given raw Russian text came after speech-to text operation, e.g. no punctuation, "
+            "no upper-case leading sentences."
+            "Task: restore punctuation and upper-case first char in sentences. "
+            "Replace punctuation words to characters (e.g. 'запятая' = ',', 'точка с запятой' = ';'."
+            "Replace word numbers to numeric values (e.g. 'триста шестьдесят' = '360')."
+            "Replace english spoken words back to English (e.g. 'ю' = 'u')."
+            "Do not use markdown, return only post-processed text."
         )
 
         for i, chunk in enumerate(chunks):
